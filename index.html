@@ -1,0 +1,246 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ANALOG NIGHTS 2.1</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:white;font-family:monospace;overflow:hidden}
+canvas{display:block;width:100vw;height:100vh;touch-action:none}
+#hud{position:fixed;top:12px;left:12px;right:12px;pointer-events:none;text-shadow:0 0 8px red}
+#title{font-size:18px;color:#ff3333;letter-spacing:3px}
+#info{font-size:12px;margin-top:8px}
+#controls{position:fixed;bottom:25px;left:0;right:0;display:flex;justify-content:space-between;padding:15px}
+.pad{display:grid;grid-template-columns:55px 55px 55px;grid-template-rows:55px 55px;gap:5px}
+button{background:#161616bb;border:1px solid #aaa;color:white;border-radius:12px;font-size:22px;touch-action:none}
+button:active{background:#8b1010}
+#up{grid-column:2}
+#left{grid-column:1}
+#down{grid-column:2}
+#right{grid-column:3;grid-row:2}
+#turn{display:flex;gap:10px;align-items:end}
+#turn button{width:58px;height:58px}
+#start{position:fixed;inset:0;background:#050505;display:flex;align-items:center;justify-content:center;text-align:center;z-index:5;padding:25px}
+#start h1{color:#d11;font-size:32px;letter-spacing:4px}
+#start p{color:#aaa;line-height:1.7}
+#start button{padding:15px 30px;background:#710d0d;font-size:17px}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+<div id="title">ANALOG NIGHTS 2.1</div>
+<div id="info">SEÑAL: INESTABLE | OBJETIVO: SOBREVIVE</div>
+</div>
+<div id="controls">
+<div class="pad">
+<button id="up">▲</button>
+<button id="left">◀</button>
+<button id="down">▼</button>
+<button id="right">▶</button>
+</div>
+<div id="turn">
+<button id="turnL">↶</button>
+<button id="turnR">↷</button>
+</div>
+</div>
+<div id="start">
+<div>
+<h1>ANALOG NIGHTS</h1>
+<p>NO ESTÁS SOLO.<br>EXPLORA EL EDIFICIO.<br>NO DEJES QUE TE ENCUENTRE.</p>
+<button id="play">INICIAR JUEGO</button>
+<p style="font-size:11px">PROTOTIPO 2.1</p>
+</div>
+</div>
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+let W,H;
+function resize(){
+ W=canvas.width=innerWidth;
+ H=canvas.height=innerHeight;
+}
+resize();addEventListener("resize",resize);
+
+const map=[
+"111111111111111",
+"100000000000001",
+"101110111011101",
+"100010001000001",
+"111010101011101",
+"100000100000001",
+"101110111010101",
+"100000000010001",
+"101111011110101",
+"100001000000001",
+"111101011111101",
+"100000000000001",
+"101110111011101",
+"100000000000001",
+"111111111111111"
+];
+let player={x:2.5,y:2.5,a:0};
+let monster={x:12.5,y:12.5};
+let keys={};
+let playing=false;
+let time=0;
+let fear=0;
+
+function wall(x,y){
+ return map[Math.floor(y)]?.[Math.floor(x)]!=="0";
+}
+function move(dx,dy){
+ let nx=player.x+dx,ny=player.y+dy;
+ if(!wall(nx,player.y))player.x=nx;
+ if(!wall(player.x,ny))player.y=ny;
+}
+function button(id,key){
+ const b=document.getElementById(id);
+ b.addEventListener("pointerdown",e=>{
+ e.preventDefault();keys[key]=true;
+ });
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>
+ b.addEventListener(ev,e=>{keys[key]=false})
+ );
+}
+button("up","up");button("down","down");
+button("left","left");button("right","right");
+button("turnL","turnL");button("turnR","turnR");
+
+let drag=null;
+canvas.addEventListener("pointerdown",e=>{
+ drag=e.clientX;
+});
+canvas.addEventListener("pointerup",()=>drag=null);
+canvas.addEventListener("pointermove",e=>{
+ if(drag!==null){
+ player.a+=(e.clientX-drag)*0.006;
+ drag=e.clientX;
+ }
+});
+
+document.getElementById("play").onclick=()=>{
+ playing=true;
+ document.getElementById("start").style.display="none";
+};
+
+function render(){
+ ctx.fillStyle="#050608";
+ ctx.fillRect(0,0,W,H);
+ let horizon=H/2;
+
+ let sky=ctx.createLinearGradient(0,0,0,horizon);
+ sky.addColorStop(0,"#020204");
+ sky.addColorStop(1,"#252020");
+ ctx.fillStyle=sky;ctx.fillRect(0,0,W,horizon);
+
+ let floor=ctx.createLinearGradient(0,horizon,0,H);
+ floor.addColorStop(0,"#292323");
+ floor.addColorStop(1,"#030303");
+ ctx.fillStyle=floor;ctx.fillRect(0,horizon,W,H-horizon);
+
+ let zbuffer=[];
+ const rays=Math.ceil(W/3);
+ for(let i=0;i<rays;i++){
+  let angle=player.a+(i/rays-.5)*1.15;
+  let dist=0,hit=false;
+  let rx=Math.cos(angle),ry=Math.sin(angle);
+  while(dist<18&&!hit){
+   dist+=0.025;
+   if(wall(player.x+rx*dist,player.y+ry*dist))hit=true;
+  }
+  let corrected=dist*Math.cos(angle-player.a);
+  zbuffer[i]=corrected;
+  let height=Math.min(H*1.5,H/(corrected+.12));
+  let shade=Math.max(12,125-corrected*13);
+  let side=(Math.abs(rx)>Math.abs(ry));
+  if(side)shade*=.72;
+  let stripe=(Math.floor((player.x+rx*dist)*4)%2===0)?1:.83;
+  shade*=stripe;
+  let flicker=Math.random()>.997?.25:1;
+  ctx.fillStyle=`rgb(${shade*flicker},${shade*.82*flicker},${shade*.75*flicker})`;
+  ctx.fillRect(i*3,horizon-height/2,4,height);
+ }
+ // Criatura en el pasillo
+ let dx=monster.x-player.x,dy=monster.y-player.y;
+ let distance=Math.hypot(dx,dy);
+ let angle=Math.atan2(dy,dx)-player.a;
+ angle=Math.atan2(Math.sin(angle),Math.cos(angle));
+ if(Math.abs(angle)<.58&&distance<12){
+  let sx=W/2+angle/1.15*W;
+  let size=Math.min(H*1.2,H/(distance*.8));
+  let index=Math.floor(sx/3);
+  if(index>=0&&index<zbuffer.length&&distance<zbuffer[index]){
+   ctx.fillStyle="#080707";
+   ctx.beginPath();
+   ctx.ellipse(sx,horizon,size*.22,size*.42,0,0,Math.PI*2);
+   ctx.fill();
+   ctx.fillStyle="#8c0000";
+   ctx.shadowColor="red";ctx.shadowBlur=18;
+   ctx.fillRect(sx-size*.13,horizon-size*.12,size*.08,size*.035);
+   ctx.fillRect(sx+size*.05,horizon-size*.12,size*.08,size*.035);
+   ctx.shadowBlur=0;
+  }
+ }
+ // Ruido analógico
+ for(let i=0;i<35;i++){
+  ctx.fillStyle=`rgba(255,255,255,${Math.random()*.06})`;
+  ctx.fillRect(Math.random()*W,Math.random()*H,Math.random()*35+2,1);
+ }
+ ctx.fillStyle="rgba(0,0,0,.2)";
+ for(let y=0;y<H;y+=4)ctx.fillRect(0,y,W,1);
+ let vignette=ctx.createRadialGradient(W/2,H/2,H*.15,W/2,H/2,H*.75);
+ vignette.addColorStop(0,"transparent");
+ vignette.addColorStop(1,"rgba(0,0,0,.85)");
+ ctx.fillStyle=vignette;ctx.fillRect(0,0,W,H);
+}
+
+function update(){
+ if(!playing)return;
+ if(keys.turnL)player.a-=.045;
+ if(keys.turnR)player.a+=.045;
+ let speed=.045;
+ if(keys.up)move(Math.cos(player.a)*speed,Math.sin(player.a)*speed);
+ if(keys.down)move(-Math.cos(player.a)*speed,-Math.sin(player.a)*speed);
+ if(keys.left)move(Math.cos(player.a-Math.PI/2)*speed,Math.sin(player.a-Math.PI/2)*speed);
+ if(keys.right)move(Math.cos(player.a+Math.PI/2)*speed,Math.sin(player.a+Math.PI/2)*speed);
+
+ time++;
+ if(time%5===0){
+ let dx=player.x-monster.x,dy=player.y-monster.y;
+ let d=Math.hypot(dx,dy);
+ if(d>1.0){
+ let mx=monster.x+dx/d*.009;
+ let my=monster.y+dy/d*.009;
+ if(!wall(mx,my)){monster.x=mx;monster.y=my;}
+ }
+ }
+ let d=Math.hypot(player.x-monster.x,player.y-monster.y);
+ fear=Math.max(0,1-d/8);
+ document.getElementById("info").textContent=
+ "SEÑAL: "+(fear>.6?"PELIGRO":"INESTABLE")+" | NO TE DETENGAS";
+ if(d<.65){
+ playing=false;
+ document.getElementById("start").style.display="flex";
+ document.querySelector("#start h1").textContent="TE ENCONTRÓ";
+ document.querySelector("#start p").innerHTML="LA SEÑAL SE HA PERDIDO.<br>INTÉNTALO OTRA VEZ.";
+ document.getElementById("play").textContent="REINTENTAR";
+ document.getElementById("play").onclick=()=>{
+ player={x:2.5,y:2.5,a:0};
+ monster={x:12.5,y:12.5};
+ time=0;playing=true;
+ document.getElementById("start").style.display="none";
+ };
+ }
+}
+function loop(){
+ update();
+ render();
+ requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
