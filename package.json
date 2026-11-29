@@ -1,0 +1,16 @@
+
+{
+  "name": "analog-nights-21",
+  "version": "2.1.0",
+  "private": true,
+  "scripts": {
+    "build": "echo Building ANALOG NIGHTS"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.2.1",
+    "@capacitor/android": "^6.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.1"
+  }
+}
